@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zero Trust MCP Monitor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1020;color:#e5e7eb;font-family:Inter,Arial,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:22px 30px;border-bottom:1px solid #243047}
+h1{font-size:23px;margin:0}
+small{color:#94a3b8}
+.online{color:#4ade80}
+main{padding:24px;max-width:1500px;margin:auto}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.card{background:#111a2d;border:1px solid #26334a;border-radius:14px;padding:20px}
+.metric{font-size:30px;font-weight:bold;margin:12px 0}
+.green{color:#4ade80}
+.red{color:#f87171}
+.yellow{color:#fbbf24}
+.blue{color:#60a5fa}
+.layout{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;margin-top:20px}
+h2{font-size:17px;margin:0 0 18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:12px 9px;border-bottom:1px solid #26334a;vertical-align:top}
+th{color:#94a3b8}
+.pill{padding:5px 9px;border-radius:20px;font-size:12px;font-weight:bold}
+.allow{background:#123a2b;color:#4ade80}
+.reject{background:#431e29;color:#f87171}
+.error{background:#44351b;color:#fbbf24}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b1020;padding:12px;border-radius:8px;max-height:220px;overflow:auto}
+.details{margin-top:20px}
+.empty{color:#94a3b8;padding:20px;text-align:center}
+.toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+button{background:#26344d;color:#fff;border:1px solid #334155;padding:8px 12px;border-radius:8px;cursor:pointer}
+button:hover{background:#334155}
+@media(max-width:900px){.metrics{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}}
+@media(max-width:500px){.metrics{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+ <div>
+  <h1>🛡️ Zero Trust MCP Monitor</h1>
+  <small>Secure Linux Automation · MCP Policy & Audit Monitor</small>
+ </div>
+ <div class="online" id="connection">● CONNECTING</div>
+</header>
+
+<main>
+<section class="metrics">
+ <div class="card">
+  <small>Total Requests</small>
+  <div class="metric blue" id="total">0</div>
+  <small>Recorded tool requests</small>
+ </div>
+ <div class="card">
+  <small>Allowed</small>
+  <div class="metric green" id="allowed">0</div>
+  <small>Policy permitted</small>
+ </div>
+ <div class="card">
+  <small>Rejected</small>
+  <div class="metric red" id="rejected">0</div>
+  <small>Policy blocked</small>
+ </div>
+ <div class="card">
+  <small>Execution Errors</small>
+  <div class="metric yellow" id="errors">0</div>
+  <small>Execution failures</small>
+ </div>
+</section>
+
+<section class="layout">
+ <div class="card">
+  <div class="toolbar">
+   <h2>Live Audit Events</h2>
+   <button onclick="refreshData()">Refresh</button>
+  </div>
+  <div style="overflow:auto">
+   <table>
+    <thead>
+     <tr>
+      <th>Timestamp</th>
+      <th>Tool</th>
+      <th>Decision</th>
+      <th>Reason</th>
+     </tr>
+    </thead>
+    <tbody id="events">
+     <tr><td colspan="4" class="empty">Waiting for events...</td></tr>
+    </tbody>
+   </table>
+  </div>
+ </div>
+
+ <div class="card">
+  <h2>Policy Monitoring</h2>
+  <div class="item">MCP Tool Request <span class="blue">→</span> Policy Evaluation</div>
+  <br>
+  <div class="item">Allowlisted commands <span class="green">Allowed</span></div>
+  <br>
+  <div class="item">Unauthorized commands <span class="red">Rejected</span></div>
+  <br>
+  <div class="item">Audit logging <span class="green">Enabled</span></div>
+  <br>
+  <div class="item">MCP integration <span class="yellow">Local prototype</span></div>
+  <br>
+  <small>Policy decisions and execution events are recorded by the backend.</small>
+ </div>
+</section>
+
+<section class="card details">
+ <h2>Event Details & Execution Output</h2>
+ <div id="detail" class="empty">Select an event from the audit table to view details.</div>
+</section>
+
+<section class="card details">
+ <h2>Audit History</h2>
+ <small>All recorded events in descending chronological order.</small>
+ <div id="history"></div>
+</section>
+</main>
+
+<script>
+let allEvents=[];
+
+function escapeHtml(s){
+ return String(s??"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function decisionClass(d){
+ if(d==="ALLOW")return "allow";
+ if(d==="REJECT")return "reject";
+ return "error";
+}
+
+function showEvent(e){
+ document.getElementById("detail").innerHTML=`
+ <div><b>Tool:</b> ${escapeHtml(e.tool)}</div>
+ <p><b>Timestamp:</b> ${escapeHtml(e.timestamp)}</p>
+ <p><b>Decision:</b> <span class="pill ${decisionClass(e.decision)}">${escapeHtml(e.decision)}</span></p>
+ <p><b>Arguments:</b></p>
+ <pre>${escapeHtml(e.arguments)}</pre>
+ <p><b>Policy reason:</b> ${escapeHtml(e.reason)}</p>
+ <p><b>Execution output:</b></p>
+ <pre>${escapeHtml(e.output||"(No output or blocked request)")}</pre>`;
+}
+
+async function refreshData(){
+ try{
+  const [statsRes,historyRes]=await Promise.all([
+   fetch("/api/stats"),
+   fetch("/api/history")
+  ]);
+
+  if(!statsRes.ok||!historyRes.ok)throw Error("Backend unavailable");
+
+  const stats=await statsRes.json();
+  allEvents=await historyRes.json();
+
+  document.getElementById("total").textContent=stats.total;
+  document.getElementById("allowed").textContent=stats.allowed;
+  document.getElementById("rejected").textContent=stats.rejected;
+  document.getElementById("errors").textContent=stats.errors;
+  document.getElementById("connection").textContent="● LIVE";
+  document.getElementById("connection").className="online";
+
+  document.getElementById("events").innerHTML=allEvents.length?
+   allEvents.slice(0,15).map((e,i)=>`
+    <tr onclick="showEvent(allEvents[${i}])" style="cursor:pointer">
+     <td>${escapeHtml(e.timestamp)}</td>
+     <td>${escapeHtml(e.tool)}</td>
+     <td><span class="pill ${decisionClass(e.decision)}">${escapeHtml(e.decision)}</span></td>
+     <td>${escapeHtml(e.reason)}</td>
+    </tr>`).join("") :
+   '<tr><td colspan="4" class="empty">No audit events recorded yet.</td></tr>';
+
+  document.getElementById("history").innerHTML=allEvents.length?
+   allEvents.map((e,i)=>`
+    <div style="padding:12px;border-bottom:1px solid #26334a;cursor:pointer" onclick="showEvent(allEvents[${i}])">
+     <b>${escapeHtml(e.timestamp)}</b> · ${escapeHtml(e.tool)}
+     · <span class="pill ${decisionClass(e.decision)}">${escapeHtml(e.decision)}</span>
+    </div>`).join("") :
+   '<div class="empty">History will appear when requests are processed.</div>';
+
+  if(allEvents.length)showEvent(allEvents[0]);
+
+ }catch(e){
+  document.getElementById("connection").textContent="● OFFLINE";
+  document.getElementById("connection").className="red";
+ }
+}
+
+refreshData();
+setInterval(refreshData,3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Python virtual environment
+mcp-test-env/
+venv/
+.venv/
+
+# Python generated files
+__pycache__/
+*.pyc
+
+# Local database and generated data
+data/*.db
+data/*.db-journal
+
+# Backup files
+*.backup
+
+# Windows metadata
+*:Zone.Identifier
+
+# Secrets and local environment settings
+.env
+.env.*
+!.env.example
